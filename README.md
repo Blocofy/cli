@@ -178,6 +178,9 @@ whose `Host` (or `Origin`, when sent) is not that address or `localhost:<port>`,
   Images, scripts, stylesheets, iframes and `<link rel=canonical>` are not touched (assets load from the
   site's system host; canonical keeps the site's public address).
 - The query string reaches the theme (pagination, filters); the `#hash` stays in the browser.
+- Media and the appearance fonts the platform serves (`/cdn/…`, `/_blocofy/gfonts/…`) answer a `302` to
+  the same path on the site, so a theme's relative `/cdn/…` URL loads locally as it does on the site. Their
+  bytes never pass through the local server.
 - A missing page is answered with HTTP 404 and the draft's own 404 page, plus a small note with the
   reason. Redirects (for example to a language's canonical address) are not followed locally: the note
   shows where the live site would redirect.
