@@ -53,7 +53,7 @@ async function devFixture() {
     platform.fake.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { dev, port, calls: platform.calls };
+  return { dev, port, calls: platform.calls, siteUrl: platform.url };
 }
 
 /**
@@ -143,6 +143,21 @@ test("own Host: page renders upstream, asset from disk, same-origin SSE without 
     assert.equal(sse.ended, false, "the stream stays open");
   }
   assert.equal(calls.length, 2, "asset and SSE never call the platform");
+});
+
+test("platform files (/cdn, appearance fonts) are a 302 to the site, never proxied or rendered", async () => {
+  const { port, calls, siteUrl } = await devFixture(); // the fake platform stands for the site (`--url <site>`)
+  for (const path of ["/cdn/0b9b7c2e-6a1f-4c55-9d3e-1f2a3b4c5d6e/hero.webp?width=960", "/_blocofy/gfonts/s/inter/v20/x.woff2", "/_blocofy/gfonts/l/font?kit=abc&skey=1"]) {
+    const res = await raw(port, [`GET ${path} HTTP/1.1`, `Host: ${own(port)}`]);
+    assert.equal(res.status, 302, path);
+    assert.equal(res.headers.location, `${siteUrl}${path}`);
+  }
+  // A look-alike stays a page request, and a protocol-relative target never becomes another authority.
+  const lookalike = await raw(port, ["GET /cdnx/a HTTP/1.1", `Host: ${own(port)}`]);
+  assert.equal(lookalike.status, 200);
+  const sneaky = await raw(port, ["GET //evil.example/cdn/a HTTP/1.1", `Host: ${own(port)}`]);
+  assert.notEqual(sneaky.status, 302);
+  assert.equal(calls.filter((c) => c.url.includes("/cdn") || c.url.includes("gfonts")).length, 0, "nothing proxied");
 });
 
 test("foreign, malformed or ambiguous Host is refused before any branch", async () => {

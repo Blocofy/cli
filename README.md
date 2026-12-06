@@ -178,6 +178,9 @@ whose `Host` (or `Origin`, when sent) is not that address or `localhost:<port>`,
   Images, scripts, stylesheets, iframes and `<link rel=canonical>` are not touched (assets load from the
   site's system host; canonical keeps the site's public address).
 - The query string reaches the theme (pagination, filters); the `#hash` stays in the browser.
+- Media and the appearance fonts the platform serves (`/cdn/…`, `/_blocofy/gfonts/…`) answer a `302` to
+  the same path on the site, so a theme's relative `/cdn/…` URL loads locally as it does on the site. Their
+  bytes never pass through the local server.
 - A missing page is answered with HTTP 404 and the draft's own 404 page, plus a small note with the
   reason. Redirects (for example to a language's canonical address) are not followed locally: the note
   shows where the live site would redirect.
@@ -703,7 +706,9 @@ Each retry prints a notice on stderr.
 
 ## Changelog
 
-- **Unreleased — docs** — README and `--help`: one path for agents and people (ADR-0017). New
+- **0.18.2** (2026-12-06) — `theme dev`: a theme's relative `/cdn/…` URL and the appearance fonts the platform
+  serves (`/_blocofy/gfonts/…`) load in the local view; both redirect to the same path on the site.
+  Also README and `--help`: one path for agents and people (ADR-0017). New
   "Who should use which path" section; the browser login covers theme work commands; the default push
   target is a draft (the saved work on a browser login); `theme push --live` / `theme publish` are for
   a person or an owner-named CI key; an agent puts a work live with `theme work request-approval`
