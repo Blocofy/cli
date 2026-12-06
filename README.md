@@ -706,13 +706,13 @@ Each retry prints a notice on stderr.
 
 ## Changelog
 
-- **Unreleased — docs** — README and `--help`: one path for agents and people (ADR-0017). New
+- **0.18.2** (2026-12-06) — `theme dev`: a theme's relative `/cdn/…` URL and the appearance fonts the platform
+  serves (`/_blocofy/gfonts/…`) load in the local view; both redirect to the same path on the site.
+  Also README and `--help`: one path for agents and people (ADR-0017). New
   "Who should use which path" section; the browser login covers theme work commands; the default push
   target is a draft (the saved work on a browser login); `theme push --live` / `theme publish` are for
   a person or an owner-named CI key; an agent puts a work live with `theme work request-approval`
   (`--yes` is "for CI"). No behaviour change.
-- **0.18.2** (2026-12-06) — `theme dev`: a theme's relative `/cdn/…` URL and the appearance fonts the platform
-  serves (`/_blocofy/gfonts/…`) load in the local view; both redirect to the same path on the site.
 - **0.18.1** (2026-11-01) — `theme dev` polish: no "dev session unavailable … retired" warning on start
   (a 410 from the retired remote preview is expected); the local 404 note no longer covers the
   local-browse banner (bottom-right, above the banner on narrow screens); the "forms are not sent" page
