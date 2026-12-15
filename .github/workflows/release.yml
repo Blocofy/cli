@@ -1,7 +1,8 @@
 name: Release
 
 # @blocofy/cli'yi npm'e yayınla — `v*` tag'i push'lanınca.
-# Gerekli (bir kez): repo secret NPM_TOKEN (npmjs.com @blocofy automation token).
+# Anahtar yok: npm Trusted Publishing (npmjs.com → @blocofy/cli → Settings → Trusted Publisher: Blocofy/cli, release.yml).
+# Bu dosyanın adı değişirse oradaki kayıt da yenilenmeli.
 # Tag yoksa hiç çalışmaz.
 on:
   push:
@@ -10,7 +11,7 @@ on:
 
 permissions:
   contents: read
-  # npm provenance: the registry records a signed statement that this workflow, on this tag's commit, built the tarball.
+  # Trusted Publishing login, and npm provenance: the registry records a signed statement that this workflow, on this tag's commit, built the tarball.
   id-token: write
 
 jobs:
@@ -21,7 +22,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24 # Trusted Publishing needs npm >= 11.5.1; Node 22 ships npm 10
           registry-url: "https://registry.npmjs.org"
 
       # Tag ↔ package.json sürüm kapısı: yanlış bir tag'in package.json'daki sürümü sessizce
@@ -37,5 +38,3 @@ jobs:
 
       - name: Publish to npm
         run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
