@@ -13,6 +13,7 @@ import {
   readLocalTemplates,
 } from "../lib/local-theme.mjs";
 import { startDevServer } from "../lib/dev-server.mjs";
+import { bodyText } from "./request-body.mjs";
 
 function themeFixture() {
   const dir = mkdtempSync(join(tmpdir(), "blocofy-cli-"));
@@ -66,9 +67,10 @@ test("dev server: proxies page to /api/dev/render + livereload; asset from disk;
   // Fake platform render endpoint.
   let seen = null;
   const fake = createServer((req, res) => {
-    let body = "";
-    req.on("data", (d) => (body += d));
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
     req.on("end", () => {
+      const body = bodyText(req, chunks);
       seen = { auth: req.headers.authorization, body: JSON.parse(body || "{}") };
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
@@ -124,9 +126,10 @@ test("dev server: proxies page to /api/dev/render + livereload; asset from disk;
 test("dev server syncDraft: startup pushes local theme to a draft (/api/dev/theme {draft})", async () => {
   let themePost = null;
   const fake = createServer((req, res) => {
-    let body = "";
-    req.on("data", (d) => (body += d));
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
     req.on("end", () => {
+      const body = bodyText(req, chunks);
       if (req.url.endsWith("/api/dev/theme")) {
         themePost = JSON.parse(body || "{}");
         res.writeHead(200, { "content-type": "application/json" });
@@ -197,9 +200,10 @@ test("dev server: platform error → 4xx + error page (with livereload)", async 
 /** Sahte platform: /api/dev/theme taslak handle'ı döner, /api/dev/render gövdeyi kaydeder. */
 function fakePlatform(seen, { instanceId = "t7k2p9" } = {}) {
   return createServer((req, res) => {
-    let body = "";
-    req.on("data", (d) => (body += d));
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
     req.on("end", () => {
+      const body = bodyText(req, chunks);
       if (req.url.endsWith("/api/dev/theme")) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(instanceId ? { ok: true, draft: true, instanceId } : { ok: true, draft: true }));

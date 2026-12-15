@@ -706,6 +706,8 @@ Each retry prints a notice on stderr.
 
 ## Changelog
 
+- **0.18.3** (2026-12-15) — `theme dev` sends the theme files compressed (gzip), about 3 to 5 times smaller, so the first
+  page opens sooner on a slow connection.
 - **0.18.2** (2026-12-06) — `theme dev`: a theme's relative `/cdn/…` URL and the appearance fonts the platform
   serves (`/_blocofy/gfonts/…`) load in the local view; both redirect to the same path on the site.
   Also README and `--help`: one path for agents and people (ADR-0017). New
