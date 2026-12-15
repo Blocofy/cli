@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { startDevServer } from "../lib/dev-server.mjs";
 import { LIVERELOAD_PATH } from "../lib/local-theme.mjs";
+import { bodyText } from "./request-body.mjs";
 
 const TOKEN = "bcf_secret_should_never_echo";
 
@@ -26,9 +27,10 @@ function themeFixture() {
 async function fakePlatform() {
   const calls = [];
   const fake = createServer((req, res) => {
-    let body = "";
-    req.on("data", (d) => (body += d));
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
     req.on("end", () => {
+      const body = bodyText(req, chunks);
       calls.push({ method: req.method, url: req.url });
       const sent = JSON.parse(body || "{}");
       res.writeHead(200, { "content-type": "application/json" });

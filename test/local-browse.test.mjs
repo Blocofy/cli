@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 
 import { BROWSE_CSP, startDevServer, validateBrowseResponse } from "../lib/dev-server.mjs";
+import { bodyText } from "./request-body.mjs";
 
 const HANDLE = "t7k2p9";
 const THEME_MARK = "THEME_HTML_MUST_NOT_BE_SERVED";
@@ -38,16 +39,17 @@ const ok = (sent, extra = {}) => ({
 async function fakePlatform({ render = ok, theme = () => ({ status: 200, body: { ok: true, draft: true, instanceId: HANDLE } }) } = {}) {
   const calls = [];
   const server = createServer((req, res) => {
-    let raw = "";
-    req.on("data", (d) => (raw += d));
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
     req.on("end", () => {
+      const raw = bodyText(req, chunks);
       let body = null;
       try {
         body = JSON.parse(raw || "{}");
       } catch {
         /* raw */
       }
-      calls.push({ method: req.method, url: req.url, body });
+      calls.push({ method: req.method, url: req.url, encoding: req.headers["content-encoding"], body });
       const answer = req.url.endsWith("/api/dev/theme") ? theme(body) : req.url.endsWith("/api/dev/render") ? render(body) : { status: 404, body: {} };
       res.writeHead(answer.status, { "content-type": "application/json" });
       res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
@@ -120,6 +122,7 @@ test("--no-sync with --instance renders that draft without any sync write", asyn
   const r = await get("/");
   assert.equal(r.status, 200);
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].encoding, "gzip");
   assert.ok(calls[0].url.endsWith("/api/dev/render"));
   assert.equal(calls[0].body.instance, "d4x9");
 });
