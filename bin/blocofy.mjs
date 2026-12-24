@@ -53,6 +53,7 @@ import {
   verifyTarget,
   writeBinding,
 } from "../lib/target.mjs";
+import { AGENT_SETUP_USAGE, runAgentSetup } from "../lib/agent-setup.mjs";
 import { startDevServer } from "../lib/dev-server.mjs";
 import { readLocalTemplates } from "../lib/local-theme.mjs";
 import { CliRefusal, DEFAULT_API_URL, decidePageMediaUses, fetchPageMediaUses, isValidApiKey } from "../lib/media-uses.mjs";
@@ -96,6 +97,7 @@ const args = process.argv.slice(2);
 const KNOWN = {
   login: ["url", "token", "api-key", "api-url", "keychain", "site", "insecure-storage", "no-browser"],
   init: ["site", "api-url", "insecure-storage", "no-browser"],
+  agentSetup: ["site", "agent", "api-url", "insecure-storage", "no-browser"],
   pages: ["decisions", "expected-revision-id", "expected-version", "json", "dir"],
   themePull: ["draft", "instance"],
   themePush: ["diff", "draft", "instance", "name", "live", "yes", "confirm", "dry-run", "validate", "idempotency-key", "prune", "work"],
@@ -211,6 +213,17 @@ Usage
       Refuses a non-empty directory that is not a project and one bound to another site
       (exit 3, nothing written). Non-interactive runs need --site and a saved/env credential.
       Exit 5: the live theme changed meanwhile (init never writes it; not reported as success).
+  blocofy agent setup [dir] --site <handle|slug> --agent <agent> [--context <name>]
+      Connect a folder and a coding agent to a site, without a key: (browser login if needed) →
+      .blocofy/project.json + local.json → the site's MCP address in the agent's project file →
+      two .gitignore lines. Then it prints how to install the Blocofy skills and how to sign the
+      agent in. Starts no work, publishes nothing. Needs a terminal. Running it again is safe.
+      A folder bound to another site (exit 3), another "blocofy" MCP entry, or an MCP file with
+      comments (exit 1) is refused before anything is written.
+        --agent   claude-code, github-copilot, codex, gemini-cli, cursor, opencode, amp,
+                  windsurf (no project file: the address is printed)
+        --api-url / --no-browser / --insecure-storage   as in 'blocofy login'
+
   blocofy link [dir] --context <name> [--adopt]
       Bind a project directory to the context's (verified) site: writes .blocofy/project.json
       (commit it), .blocofy/local.json (your context; git-ignored) and .blocofy/.gitignore.
@@ -3239,6 +3252,45 @@ async function initCommand(rest) {
   console.log(`technical: live theme ${result.liveAfter ?? "none"} read before and after; state in ${join(rel, ".blocofy", "init.json")}`);
 }
 
+async function agentSetupCommand(rest) {
+  const { flags, positionals } = parseArgsOrExit(rest, KNOWN.agentSetup);
+  if (positionals.length > 1) throw new TargetError("USAGE", `Usage: ${AGENT_SETUP_USAGE}`, {}, 1);
+  const text = (v) => (typeof v === "string" && v ? v : null);
+  const r = await runAgentSetup({
+    dir: resolve(positionals[0] ?? process.cwd()),
+    siteArg: text(flags.site),
+    agentArg: text(flags.agent),
+    contextArg: text(flags.context),
+    origin: loginOrigin(flags),
+    env: process.env,
+    deps: {
+      unattended: isUnattended(),
+      contexts: () => loadStore().contexts,
+      verify: async (name) => {
+        const { resolved, secrets } = await credentialsFor({ name, source: "agent setup", context: loadStore().contexts[name], ignored: [] });
+        registerSecret(secrets.devToken);
+        registerSecret(secrets.apiKey);
+        return verifyTarget({ resolved, secrets, binding: null, retry });
+      },
+      login: ({ contextName, siteArg }) => browserLoginAndSave({ flags, contextName, siteArg }),
+    },
+  });
+  if (JSON_MODE) {
+    console.log(JSON.stringify({ agent_setup: r }, null, 2));
+    return;
+  }
+  const rel = (p) => relative(process.cwd(), p) || ".";
+  console.log(`✓ ${rel(r.dir)} klasörü ${siteLabel(r.site) || r.site.id} sitesine bağlı (giriş: "${r.context}").`);
+  if (r.mcp.path) console.log(`  MCP adresi ${r.mcp.action === "same" ? "zaten yazılı" : "yazıldı"}: ${rel(r.mcp.path)} → ${r.mcp.url}`);
+  else console.log(`  MCP adresi: ${r.mcp.url}`);
+  for (const w of r.warnings) console.log(`  Uyarı: ${w}`);
+  console.log("\nKalan iki adım:");
+  console.log(`1. Blocofy becerilerini kurun (bir kez):  ${r.skill_command}`);
+  console.log(`2. ${r.login_step}`);
+  console.log('   İzin ekranında "Yayınla" seçeneğini de işaretleyin; işaretlemezseniz ajan tema çalışması hazırlayamaz.');
+  if (r.agent === "opencode") console.log("   OpenCode 1.14 bu biçimi okumaz: opencode.jsonc içinde blocofy kaydını mcp.servers yerine doğrudan mcp altına taşıyın.");
+}
+
 const THEME_WORK_USAGE = "blocofy theme work start|status|resume|seal|request-approval|cancel … (see `blocofy --help`)";
 
 async function themeWork(rest) {
@@ -3466,6 +3518,7 @@ function commandKey(a, b) {
 const COMMANDS = {
   login: login,
   init: initCommand,
+  "agent setup": agentSetupCommand,
   contexts: contextsCommand,
   use: useCommand,
   logout: logoutCommand,
