@@ -26,7 +26,7 @@ const NEW_FILES = {
   "github-copilot": [".mcp.json", { mcpServers: { blocofy: { type: "http", url: URL_ } } }],
   "gemini-cli": [".gemini/settings.json", { mcpServers: { blocofy: { httpUrl: URL_ } } }],
   cursor: [".cursor/mcp.json", { mcpServers: { blocofy: { url: URL_ } } }],
-  opencode: ["opencode.jsonc", { mcp: { servers: { blocofy: { type: "remote", url: URL_ } } } }],
+  opencode: ["opencode.jsonc", { mcp: { blocofy: { type: "remote", url: URL_ } } }],
   amp: [".amp/settings.json", { "amp.mcpServers": { blocofy: { url: URL_ } } }],
 };
 
@@ -59,12 +59,7 @@ test("codex: a new .codex/config.toml holds the table; other tables are kept", (
 });
 
 test("codex: forms that cannot be appended to safely are unreadable", () => {
-  for (const text of [
-    'mcp_servers = { docs = { command = "d" } }\n',
-    'mcp_servers.blocofy.url = "https://x.test"\n',
-    '[mcp_servers]\nblocofy = { url = "https://x.test" }\n',
-    '["mcp_servers"."blocofy"]\nurl = "https://x.test"\n',
-  ]) {
+  for (const text of ['mcp_servers = { docs = { command = "d" } }\n', '[mcp_servers]\ndocs = { command = "d" }\n']) {
     const dir = tmp();
     put(dir, ".codex/config.toml", text);
     const p = plan(dir, "codex");
@@ -79,6 +74,14 @@ test("codex: another address, a bearer variable or a headers table is a conflict
     '[mcp_servers.blocofy]\nurl = "https://app.blocofy.com/mcp/other"\n',
     `[mcp_servers.blocofy]\nurl = "${URL_}"\nbearer_token_env_var = "BLOCOFY_API_TOKEN"\n`,
     `[mcp_servers.blocofy]\nurl = "${URL_}"\n\n[mcp_servers.blocofy.http_headers]\nAuthorization = "Bearer CANARY"\n`,
+    `[mcp_servers.blocofy]\nurl = "${URL_}"\n\n[mcp_servers."blocofy".http_headers]\nAuthorization = "Bearer CANARY"\n`,
+    `[mcp_servers.blocofy]\nurl = "${URL_}"\nhttp_headers.Authorization = "Bearer CANARY"\n`,
+    `[mcp_servers.blocofy]\nurl = "${URL_}"\n"http_headers" = { Authorization = "Bearer CANARY" }\n`,
+    `[mcp_servers.blocofy]\nurl = "${URL_}"\nenabled = false\n`,
+    // The entry exists in another spelling: adding the table again would break the file, so it must be replaced.
+    '["mcp_servers"."blocofy"]\nurl = "https://x.test"\n',
+    'mcp_servers.blocofy.url = "https://x.test"\n',
+    '[mcp_servers]\nblocofy = { url = "https://x.test" }\n',
   ]) {
     const dir = tmp();
     put(dir, ".codex/config.toml", text);
@@ -137,6 +140,15 @@ test("a commented, broken or oddly shaped JSON file is unreadable and the snippe
     assert.ok(p.snippet.includes(URL_));
     assert.equal(readFileSync(f, "utf8"), text);
   }
+});
+
+test("opencode: a file that already uses mcp.servers keeps that form; a switched-off entry is a conflict", () => {
+  const dir = tmp();
+  put(dir, "opencode.jsonc", JSON.stringify({ mcp: { servers: { docs: { type: "local", command: ["d"] } } } }));
+  assert.deepEqual(JSON.parse(plan(dir, "opencode").content).mcp, { servers: { docs: { type: "local", command: ["d"] }, blocofy: { type: "remote", url: URL_ } } });
+  const off = tmp();
+  put(off, "opencode.jsonc", JSON.stringify({ mcp: { blocofy: { type: "remote", url: URL_, enabled: false } } }));
+  assert.equal(plan(off, "opencode").action, "conflict");
 });
 
 test("opencode: an existing opencode.json is used, and servers directly under `mcp` keep that form", () => {

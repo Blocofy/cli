@@ -245,7 +245,9 @@ test("the report names the next steps of the chosen agent", async () => {
   assert.match(claude.login_step, /\/mcp/);
   const codex = await setup().run();
   assert.equal(codex.skill_command, "npx skills add Blocofy/blocofy-agency-kit --skill '*' -a codex -g -y");
-  assert.match(codex.login_step, /codex mcp login blocofy/);
+  assert.match(codex.login_step, /güven.*codex mcp login blocofy/s, "Codex reads the project file only in a trusted folder");
+  const amp = await setup({ agentArg: "amp" }).run();
+  assert.match(amp.login_step, /amp mcp approve blocofy/, "Amp runs a workspace server only after this approval");
   const devin = await setup({ agentArg: "devin" }).run();
   assert.deepEqual(devin.mcp, { action: "none", path: null, url: MCP });
 });

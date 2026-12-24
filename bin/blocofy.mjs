@@ -3302,7 +3302,6 @@ async function agentSetupCommand(rest) {
   console.log(`1. Blocofy becerilerini kurun (bir kez):  ${r.skill_command}`);
   console.log(`2. ${r.login_step}`);
   console.log('   İzin ekranında "Yayınla" seçeneğini de işaretleyin; işaretlemezseniz ajan tema çalışması hazırlayamaz.');
-  if (r.agent === "opencode") console.log("   OpenCode 1.14 bu biçimi okumaz: opencode.jsonc içinde blocofy kaydını mcp.servers yerine doğrudan mcp altına taşıyın.");
 }
 
 async function mediaUpload(rest) {
@@ -3316,7 +3315,7 @@ async function mediaUpload(rest) {
   for (const path of positionals) {
     try {
       if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw Object.assign(new Error("Dosya bulunamadı."), { code: "file_not_found" });
-      const { file } = await uploadMediaAsset({ ...target.api, filename: basename(path), content: readFileSync(path), mime: contentTypeFor(path), alt, idempotencyKey: randomUUID(), onRetry });
+      const { file } = await uploadMediaAsset({ ...target.api, ...(target.renewToken ? { apiKey: await target.renewToken() } : {}), filename: basename(path), content: readFileSync(path), mime: contentTypeFor(path), alt, idempotencyKey: randomUUID(), onRetry });
       files.push({ path, ok: true, id: file.id, url: file.url });
       if (!JSON_MODE) console.log(`✓ ${path} → ${file.url}`);
     } catch (error) {

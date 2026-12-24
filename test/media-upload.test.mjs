@@ -15,6 +15,8 @@ const SITE = { id: "s7k2p9", slug: "shop", name: "Shop", domain: null };
 const TOKEN = "blcf_ct_mediaCANARY.sig";
 const dirs = [];
 const uploads = [];
+let accepted = TOKEN;
+let expiring = false;
 let origin;
 const server = createServer(async (req, res) => {
   let raw = "";
@@ -23,12 +25,20 @@ const server = createServer(async (req, res) => {
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   };
-  if (req.headers.authorization !== `Bearer ${TOKEN}`) return json(401, { error: { code: "invalid_key", message: "x" } });
+  if (req.url === "/token") {
+    accepted = "blcf_ct_renewed.sig";
+    return json(200, { access_token: accepted, refresh_token: "blcf_rt_y", token_type: "Bearer", expires_in: 600 });
+  }
+  if (req.headers.authorization !== `Bearer ${accepted}`) return json(401, { error: { code: "invalid_key", message: "x" } });
   if (req.url === "/api/v1/ping") return json(200, { ok: true, site: SITE, platform_origin: origin, profile: { id: "theme-dev", version: 1 }, audience: "cli" });
   if (req.url === "/api/dev/whoami") return json(200, { site: SITE, platform_origin: origin, liveThemeId: "tLIVE" });
   if (req.url === "/api/v1/media" && req.method === "POST") {
     const filename = /filename="([^"]+)"/.exec(raw)[1];
     uploads.push({ filename, key: req.headers["idempotency-key"], mime: /Content-Type: (\S+)/i.exec(raw)[1], alt: /name="alt"\r\n\r\n([^\r]*)/.exec(raw)?.[1] });
+    if (expiring) {
+      accepted = "none";
+      await new Promise((r) => setTimeout(r, 4000));
+    }
     if (filename === "bad.png") return json(422, { error: { code: "validation_failed", message: "Desteklenmeyen dosya." } });
     return json(201, { file: { id: `f${uploads.length}`, url: `https://cdn.test/${uploads.length}/${filename}` } });
   }
@@ -44,14 +54,14 @@ after(async () => {
   dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
-function project({ bound = true, files = {} } = {}) {
+function project({ bound = true, files = {}, ttl = 600_000 } = {}) {
   const home = mkdtempSync(join(tmpdir(), "media-home-"));
   const proj = mkdtempSync(join(tmpdir(), "media-proj-"));
   dirs.push(home, proj);
   mkdirSync(join(home, ".blocofy"), { mode: 0o700 });
   const oauth = { url: origin, issuer: origin, client_id: "blocofy-cli", token_endpoint: `${origin}/token`, revocation_endpoint: null, dev_url: origin, profile: { id: "theme-dev", version: 1 }, secret: { store: "file" } };
   writeFileSync(join(home, ".blocofy", "credentials.json"), JSON.stringify({ schema_version: 2, current_context: "shop", contexts: { shop: { platform_origin: origin, site: SITE, oauth, verified_at: null } } }), { mode: 0o600 });
-  writeFileSync(join(home, ".blocofy", "secrets.json"), JSON.stringify({ shop: { oauth_tokens: JSON.stringify({ access_token: TOKEN, refresh_token: "blcf_rt_x", expires_at: Date.now() + 600_000 }) } }), { mode: 0o600 });
+  writeFileSync(join(home, ".blocofy", "secrets.json"), JSON.stringify({ shop: { oauth_tokens: JSON.stringify({ access_token: TOKEN, refresh_token: "blcf_rt_x", expires_at: Date.now() + ttl }) } }), { mode: 0o600 });
   if (bound) {
     mkdirSync(join(proj, ".blocofy"));
     writeFileSync(join(proj, ".blocofy", "project.json"), JSON.stringify({ schema_version: 1, site_id: SITE.id, site_slug: "shop", platform_origin: origin }));
@@ -98,6 +108,16 @@ test("a failed file does not stop the others and the exit code is 1", async () =
   assert.deepEqual(files[2].error, { code: "validation_failed", message: "Desteklenmeyen dosya." });
   assert.equal(files[3].error.code, "file_not_found");
   assert.deepEqual(uploads.map((u) => u.filename), ["ok.png", "bad.png", "last.webp"]);
+});
+
+test("a login that runs out between two files is renewed", async () => {
+  const p = project({ files: { "a.png": "1", "b.png": "2" }, ttl: 63_000 });
+  expiring = true;
+  const r = await run(p, ["a.png", "b.png"]);
+  expiring = false;
+  accepted = TOKEN;
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(uploads.map((u) => u.filename), ["a.png", "b.png"]);
 });
 
 test("--alt describes one file; with more than one it is refused before any request", async () => {
