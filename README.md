@@ -94,6 +94,30 @@ output names the panel page where you cut it: Settings → Connections and keys)
 `not_applicable` (a pasted token/key: revoke it in the panel). **Local**: `cleared` | `failed`,
 done whatever the server said. Exit 0 only when both are done; otherwise exit 4.
 
+### Connect a coding agent: `blocofy agent setup`
+
+```
+blocofy agent setup [dir] --site <handle|slug> --agent <agent> [--context <name>] [--api-url <url>] [--no-browser] [--insecure-storage]
+```
+Connects a folder and a coding agent to a site without a key. Run it in your own terminal; it opens the
+browser when this machine has no login for the site. Agents: `claude-code`, `github-copilot`, `codex`,
+`gemini-cli`, `cursor`, `opencode`, `amp`, `windsurf`.
+
+It writes three things in the folder:
+1. `.blocofy/project.json` and `.blocofy/local.json`, the same binding `blocofy link` makes.
+2. The site's MCP address in the agent's project file (for example `.mcp.json` or `.codex/config.toml`).
+   Other servers in that file stay as they are. Windsurf reads no project file, so the address is printed.
+3. `.blocofy/local.json` and `.env.local` in `.gitignore`.
+
+Then it prints the command that installs the Blocofy skills and how to sign the agent in. The agent opens its own
+browser approval; tick "Yayınla" there if the agent will prepare theme works. The command starts no work and publishes
+nothing, and running it again is safe.
+
+It is refused before anything is written when the folder belongs to another site (`TARGET_SITE_MISMATCH`, exit 3), when
+the agent's file already has another `blocofy` server (`AGENT_CONFIG_CONFLICT`), or when that file has comments or a form
+the command does not know (`AGENT_CONFIG_UNREADABLE`; it prints the entry to add by hand). Old `BLOCOFY_*` settings in
+the terminal or in `.env.local` are named in a warning. Their values are never printed and the file is not changed.
+
 ### New project: `blocofy init`
 
 ```
@@ -290,7 +314,7 @@ envelope keeps the code and details):
 After a draft push the CLI prints the draft it wrote to (`Draft: <handle> "<name>" (new)` or
 `(existing CLI draft, updated)`) and the `blocofy theme publish --instance <handle>` command.
 - `--idempotency-key <k>` — attach a key so a retried push is not double-applied.
-- `--prune` — also remove target files that no longer exist locally (`locales/` included);
+- `--prune` — also remove target files that no longer exist locally (`locales/` included). Refused (`THEME_DIR_EMPTY`) in a folder without theme files;
   lists them first, and on the live theme asks to confirm (non-interactive shells add `--yes`).
 
 Every push first runs that dry run, then writes the same files. On a current platform the write is
@@ -393,6 +417,11 @@ blocofy theme push [dir] --draft --work <wk_…>
 - `status`, `resume` and `cancel` always take the handle; with none they suggest the project's saved
   work and stop. `status` and `resume` say whether the site changed since the work started; a changed
   site is never overwritten. `resume --require-fresh` refuses (`work_stale`) instead.
+- `resume` also takes a work that **your own MCP connection** started on this site. With the browser login you can then
+  write its theme files, settings and draft pages, and make preview links. `seal`, `request-approval`, `cancel` and
+  publishing stay with the MCP connection or the panel. Another person's work is refused (`work_forbidden`).
+- Give the preview link after the last change. A work that changed after the user looked at it needs a new link before
+  it can be published with a chat approval.
 - `cancel` reads the work's `state_version` and sends it; the live site is untouched and the work's
   theme stays in the theme library.
 - `theme push --work <wk_…>` writes into that work's own draft theme (`--work` implies `--draft`; it
@@ -403,6 +432,16 @@ blocofy theme push [dir] --draft --work <wk_…>
   envelope only): `not_found`, `work_forbidden`, `work_state_conflict`, `work_stale`, `work_sealed`,
   `work_base_unavailable`, `quota_exceeded`, `capacity_unavailable`, `resource_busy`,
   `idempotency_key_reuse` (exit 2 for a 4xx, 1 for a 5xx).
+
+### Media: `blocofy media upload`
+
+```
+blocofy media upload <file…> [--alt "<text>"] [--dir <dir>] [--json]
+```
+Uploads local images, videos and PDFs to the media library of the project's site and prints each file's address. **A
+file is public at once**, before anything is published. Files are sent one by one: if one fails, the rest still go and
+the exit code is 1. `--alt` describes a single file, so it is refused with more than one. `--json` prints
+`{ "files": [{ "path", "ok", "id", "url" } | { "path", "ok": false, "error" }] }`.
 
 ### Status
 
@@ -706,6 +745,13 @@ Each retry prints a notice on stderr.
 
 ## Changelog
 
+- **0.19.0** (2026-12-24)
+  - `blocofy agent setup` connects a folder and a coding agent to a site with a browser login, without a key.
+  - `blocofy media upload` sends local files to the media library.
+  - `theme work resume` and `theme push --work` accept a work your own MCP connection started (needs a platform that
+    allows it; an older one answers `work_forbidden`).
+  - `theme push --prune` stops with `THEME_DIR_EMPTY` in a folder without theme files. Before, it would have removed
+    every file of the target.
 - **0.18.3** (2026-12-15) — `theme dev` sends the theme files compressed (gzip), about 3 to 5 times smaller, so the first
   page opens sooner on a slow connection.
 - **0.18.2** (2026-12-06) — `theme dev`: a theme's relative `/cdn/…` URL and the appearance fonts the platform

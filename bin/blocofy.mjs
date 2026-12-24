@@ -279,7 +279,7 @@ Usage
         --idempotency-key <k>  attach an idempotency key so a retried push is not double-applied
         --prune      also REMOVE target files that no longer exist locally, locales/ included
                      (lists them first; on the live theme asks to confirm — non-interactive
-                     shells must add --yes)
+                     shells must add --yes). Refused in a folder without theme files
         --work <wk_…>  write into that WORK's own draft theme (see 'theme work'); never live.
                        Needs both the dev token and the v1 API key of the same site. Refused
                        unless the work is open; with --live/--instance it is a usage error
@@ -310,6 +310,8 @@ Usage
       approval_declined, approval_superseded, work_cancelled) · 1 wait_timeout or publish_failed
   blocofy theme work resume <wk_…> [--dir <dir>] [--require-fresh]
       Continue that exact work here (it becomes this project's saved work). Writes nothing.
+      Also takes a work your own MCP connection started on this site: the browser login can write
+      its files and make previews; sealing and asking for approval stay with the MCP connection.
         --require-fresh   refuse (work_stale) when the site changed since the work started
   blocofy theme work cancel <wk_…> [--dir <dir>]
       Give the work up. The live site is not touched; its theme stays in the theme library.
@@ -1474,6 +1476,10 @@ async function themePush(rest) {
   if (!existsSync(dir)) {
     console.error(`Theme directory not found: ${dir}`);
     process.exit(1);
+  }
+  // Zero local theme files + --prune would remove every file of the target: this is the wrong folder, not a theme.
+  if (flags.prune && Object.keys(readLocalTemplates(dir)).length === 0) {
+    throw new TargetError("THEME_DIR_EMPTY", `No theme files in ${dir}, so --prune would remove every file of the target theme. Nothing was sent. Tema klasörünü verin, örneğin: blocofy theme push theme --prune`, { dir }, 1);
   }
   let instanceFlag = typeof flags.instance === "string" ? flags.instance : null;
   const name = typeof flags.name === "string" ? flags.name : null;
