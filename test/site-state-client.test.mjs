@@ -125,3 +125,19 @@ test("uploadMediaAsset: POST /api/v1/media as multipart, no content-type set by 
     await s.close();
   }
 });
+
+test("uploadMediaAsset sends alt and Idempotency-Key when given, neither otherwise", async () => {
+  const seen = [];
+  const s = await fakeV1((rec) => {
+    seen.push({ key: rec.headers["idempotency-key"], alt: /name="alt"\r\n\r\n([^\r]*)/.exec(rec.raw)?.[1] });
+    return { status: 201, body: { file: { id: "f1" } } };
+  });
+  try {
+    const base = { apiUrl: s.apiUrl, apiKey: KEY, filename: "a.png", content: Buffer.from([1]) };
+    await uploadMediaAsset(base);
+    await uploadMediaAsset({ ...base, alt: "Front door", idempotencyKey: "k-1" });
+    assert.deepEqual(seen, [{ key: undefined, alt: undefined }, { key: "k-1", alt: "Front door" }]);
+  } finally {
+    await s.close();
+  }
+});

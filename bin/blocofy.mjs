@@ -11,7 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { parseArgs } from "../lib/args.mjs";
@@ -55,7 +55,7 @@ import {
 } from "../lib/target.mjs";
 import { AGENT_SETUP_USAGE, runAgentSetup } from "../lib/agent-setup.mjs";
 import { startDevServer } from "../lib/dev-server.mjs";
-import { readLocalTemplates } from "../lib/local-theme.mjs";
+import { contentTypeFor, readLocalTemplates } from "../lib/local-theme.mjs";
 import { CliRefusal, DEFAULT_API_URL, decidePageMediaUses, fetchPageMediaUses, isValidApiKey } from "../lib/media-uses.mjs";
 import {
   ImportNotApplied,
@@ -99,6 +99,7 @@ const KNOWN = {
   init: ["site", "api-url", "insecure-storage", "no-browser"],
   agentSetup: ["site", "agent", "api-url", "insecure-storage", "no-browser"],
   pages: ["decisions", "expected-revision-id", "expected-version", "json", "dir"],
+  mediaUpload: ["alt", "dir"],
   themePull: ["draft", "instance"],
   themePush: ["diff", "draft", "instance", "name", "live", "yes", "confirm", "dry-run", "validate", "idempotency-key", "prune", "work"],
   themeDev: ["port", "dry", "no-sync", "name", "instance"],
@@ -331,6 +332,13 @@ Usage
         --instance <handle>  publish a specific theme (handle from the panel / status). Without it
                              the platform publishes only the site's CLI draft; any other theme
                              is refused (publish_target_unconfirmed) — name it with --instance
+
+  blocofy media upload <file…> [--alt "<text>"] [--dir <dir>] [--json]
+      Upload local images, videos or PDFs to the site's media library and print each address to
+      use in theme files and pages. A file is public at once, before anything is published.
+      Files are sent one by one; if one fails the rest still go, and the exit code is 1.
+        --alt "<text>"   the image's alternative text (one file only)
+        --dir <dir>      the bound project whose site this is (default: cwd)
 
   blocofy status [dir]
       Show the live theme, page distribution per instance, drafts, and a health flag
@@ -3291,6 +3299,30 @@ async function agentSetupCommand(rest) {
   if (r.agent === "opencode") console.log("   OpenCode 1.14 bu biçimi okumaz: opencode.jsonc içinde blocofy kaydını mcp.servers yerine doğrudan mcp altına taşıyın.");
 }
 
+async function mediaUpload(rest) {
+  const { flags, positionals } = parseArgsOrExit(rest, KNOWN.mediaUpload);
+  const alt = typeof flags.alt === "string" ? flags.alt : null;
+  if (positionals.length === 0 || (flags.alt !== undefined && (alt === null || positionals.length > 1))) {
+    throw new TargetError("USAGE", 'Usage: blocofy media upload <file…> [--alt "<text>"] [--dir <dir>] (--alt describes one file, so it goes with one file). Nothing was sent.', {}, 1);
+  }
+  const target = await prepareTarget({ command: "media upload", commandClass: "remote-mutation", dir: commandDir(flags.dir), flags, needs: "api", mode: "media library · public at once" });
+  const files = [];
+  for (const path of positionals) {
+    try {
+      if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw Object.assign(new Error("Dosya bulunamadı."), { code: "file_not_found" });
+      const { file } = await uploadMediaAsset({ ...target.api, filename: basename(path), content: readFileSync(path), mime: contentTypeFor(path), alt, idempotencyKey: randomUUID(), onRetry });
+      files.push({ path, ok: true, id: file.id, url: file.url });
+      if (!JSON_MODE) console.log(`✓ ${path} → ${file.url}`);
+    } catch (error) {
+      const refusal = error instanceof CliRefusal ? error.error : error;
+      files.push({ path, ok: false, error: { code: refusal?.code ?? "upload_failed", message: redact(refusal?.message ?? String(error)) } });
+      if (!JSON_MODE) console.error(`✗ ${path}: ${files.at(-1).error.message} (${files.at(-1).error.code})`);
+    }
+  }
+  if (JSON_MODE) console.log(JSON.stringify({ files }, null, 2));
+  if (files.some((f) => !f.ok)) process.exitCode = 1;
+}
+
 const THEME_WORK_USAGE = "blocofy theme work start|status|resume|seal|request-approval|cancel … (see `blocofy --help`)";
 
 async function themeWork(rest) {
@@ -3531,6 +3563,7 @@ const COMMANDS = {
   "theme publish": themePublish,
   "theme rename": themeRename,
   "theme work": themeWork,
+  "media upload": mediaUpload,
   "pages media-uses": pagesMediaUses,
   "pages media-decide": pagesMediaDecide,
   "pages pull": pagesPull,
