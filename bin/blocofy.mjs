@@ -3301,7 +3301,7 @@ async function agentSetupCommand(rest) {
   console.log("\nKalan iki adım:");
   console.log(`1. Blocofy becerilerini kurun (bir kez):  ${r.skill_command}`);
   console.log(`2. ${r.login_step}`);
-  console.log('   İzin ekranında "Yayınla" seçeneğini de işaretleyin; işaretlemezseniz ajan tema çalışması hazırlayamaz.');
+  console.log('   İzin ekranında "Sayfalar" altındaki "Yayınla" işaretli kalsın; "Tema dosyaları" altındaki "Yayınla" işaretini kaldırın.');
 }
 
 async function mediaUpload(rest) {

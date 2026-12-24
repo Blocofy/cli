@@ -110,8 +110,8 @@ It writes three things in the folder:
 3. `.blocofy/local.json` and `.env.local` in `.gitignore`.
 
 Then it prints the command that installs the Blocofy skills and how to sign the agent in. The agent opens its own
-browser approval; tick "Yayınla" there if the agent will prepare theme works. The command starts no work and publishes
-nothing, and running it again is safe.
+browser approval: keep "Yayınla" ticked under "Sayfalar" (the pages of a theme work need it) and untick "Yayınla" under
+"Tema dosyaları" (it allows a theme to go live without the approval page). The command starts no work and publishes nothing, and running it again is safe.
 
 It is refused before anything is written when the folder belongs to another site (`TARGET_SITE_MISMATCH`, exit 3), when
 the agent's file already has another `blocofy` server (`AGENT_CONFIG_CONFLICT`), or when that file has comments or a form
