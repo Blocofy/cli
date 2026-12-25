@@ -174,6 +174,16 @@ test("themeWorkRefusal: every work code has a plain Turkish first line and a tec
   assert.equal(themeWorkRefusal(new CliRefusal(409, { code: "something_else" }), {}), null);
 });
 
+test("themeWorkRefusal: work_forbidden on seal, request-approval and cancel points to who can do it, never to a second work", () => {
+  for (const op of ["seal", "request-approval", "cancel"]) {
+    const text = themeWorkRefusal(new CliRefusal(403, { code: "work_forbidden" }), { op, handle: HANDLE }).lines.join("\n");
+    assert.match(text, /yalnız çalışmayı başlatan bağlantı/, op);
+    assert.match(text, /yapay zekâ aracından/, op);
+    assert.match(text, /panelden/, op);
+    assert.doesNotMatch(text, /Kendi çalışmanı başlat/, op);
+  }
+});
+
 test("staleLines: only for a stale work, reasons in words, nothing overwritten", () => {
   assert.equal(staleLines(work()), null);
   const lines = staleLines(work({ stale: true, stale_reasons: ["live_theme_changed", "live_settings_changed"] })).join("\n");

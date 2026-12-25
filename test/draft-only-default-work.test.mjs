@@ -157,3 +157,14 @@ test("theme dev on a draft-only login syncs into the saved work's theme; --insta
   assert.match(r.stdout + r.stderr, /--no-sync without --instance/);
   assert.deepEqual(writes(), []);
 });
+
+test("theme push --prune from a folder without theme files sends nothing", async () => {
+  const { home, proj } = setup();
+  rmSync(join(proj, "section"), { recursive: true });
+  for (const extra of [[], ["--dry-run"], ["--diff"]]) {
+    const r = await run(home, ["theme", "push", proj, "--draft", "--work", SAVED.handle, "--prune", ...extra]);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /tema klasör/i);
+    assert.deepEqual(state.requests, []);
+  }
+});

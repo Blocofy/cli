@@ -11,7 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { parseArgs } from "../lib/args.mjs";
@@ -53,8 +53,9 @@ import {
   verifyTarget,
   writeBinding,
 } from "../lib/target.mjs";
+import { AGENT_SETUP_USAGE, runAgentSetup } from "../lib/agent-setup.mjs";
 import { startDevServer } from "../lib/dev-server.mjs";
-import { readLocalTemplates } from "../lib/local-theme.mjs";
+import { contentTypeFor, readLocalTemplates } from "../lib/local-theme.mjs";
 import { CliRefusal, DEFAULT_API_URL, decidePageMediaUses, fetchPageMediaUses, isValidApiKey } from "../lib/media-uses.mjs";
 import {
   ImportNotApplied,
@@ -96,7 +97,9 @@ const args = process.argv.slice(2);
 const KNOWN = {
   login: ["url", "token", "api-key", "api-url", "keychain", "site", "insecure-storage", "no-browser"],
   init: ["site", "api-url", "insecure-storage", "no-browser"],
+  agentSetup: ["site", "agent", "api-url", "insecure-storage", "no-browser"],
   pages: ["decisions", "expected-revision-id", "expected-version", "json", "dir"],
+  mediaUpload: ["alt", "dir"],
   themePull: ["draft", "instance"],
   themePush: ["diff", "draft", "instance", "name", "live", "yes", "confirm", "dry-run", "validate", "idempotency-key", "prune", "work"],
   themeDev: ["port", "dry", "no-sync", "name", "instance"],
@@ -211,6 +214,17 @@ Usage
       Refuses a non-empty directory that is not a project and one bound to another site
       (exit 3, nothing written). Non-interactive runs need --site and a saved/env credential.
       Exit 5: the live theme changed meanwhile (init never writes it; not reported as success).
+  blocofy agent setup [dir] --site <handle|slug> --agent <agent> [--context <name>]
+      Connect a folder and a coding agent to a site, without a key: (browser login if needed) →
+      .blocofy/project.json + local.json → the site's MCP address in the agent's project file →
+      two .gitignore lines. Then it prints how to install the Blocofy skills and how to sign the
+      agent in. Starts no work, publishes nothing. Needs a terminal. Running it again is safe.
+      A folder bound to another site (exit 3), another "blocofy" MCP entry, or an MCP file with
+      comments (exit 1) is refused before anything is written.
+        --agent   claude-code, github-copilot, codex, gemini-cli, cursor, opencode, amp,
+                  windsurf (no project file: the address is printed)
+        --api-url / --no-browser / --insecure-storage   as in 'blocofy login'
+
   blocofy link [dir] --context <name> [--adopt]
       Bind a project directory to the context's (verified) site: writes .blocofy/project.json
       (commit it), .blocofy/local.json (your context; git-ignored) and .blocofy/.gitignore.
@@ -265,7 +279,7 @@ Usage
         --idempotency-key <k>  attach an idempotency key so a retried push is not double-applied
         --prune      also REMOVE target files that no longer exist locally, locales/ included
                      (lists them first; on the live theme asks to confirm — non-interactive
-                     shells must add --yes)
+                     shells must add --yes). Refused in a folder without theme files
         --work <wk_…>  write into that WORK's own draft theme (see 'theme work'); never live.
                        Needs both the dev token and the v1 API key of the same site. Refused
                        unless the work is open; with --live/--instance it is a usage error
@@ -296,6 +310,8 @@ Usage
       approval_declined, approval_superseded, work_cancelled) · 1 wait_timeout or publish_failed
   blocofy theme work resume <wk_…> [--dir <dir>] [--require-fresh]
       Continue that exact work here (it becomes this project's saved work). Writes nothing.
+      Also takes a work your own MCP connection started on this site: the browser login can write
+      its files and make previews; sealing and asking for approval stay with the MCP connection.
         --require-fresh   refuse (work_stale) when the site changed since the work started
   blocofy theme work cancel <wk_…> [--dir <dir>]
       Give the work up. The live site is not touched; its theme stays in the theme library.
@@ -318,6 +334,13 @@ Usage
         --instance <handle>  publish a specific theme (handle from the panel / status). Without it
                              the platform publishes only the site's CLI draft; any other theme
                              is refused (publish_target_unconfirmed) — name it with --instance
+
+  blocofy media upload <file…> [--alt "<text>"] [--dir <dir>] [--json]
+      Upload local images, videos or PDFs to the site's media library and print each address to
+      use in theme files and pages. A file is public at once, before anything is published.
+      Files are sent one by one; if one fails the rest still go, and the exit code is 1.
+        --alt "<text>"   the image's alternative text (one file only)
+        --dir <dir>      the bound project whose site this is (default: cwd)
 
   blocofy status [dir]
       Show the live theme, page distribution per instance, drafts, and a health flag
@@ -1453,6 +1476,10 @@ async function themePush(rest) {
   if (!existsSync(dir)) {
     console.error(`Theme directory not found: ${dir}`);
     process.exit(1);
+  }
+  // Zero local theme files + --prune would remove every file of the target: this is the wrong folder, not a theme.
+  if (flags.prune && Object.keys(readLocalTemplates(dir)).length === 0) {
+    throw new TargetError("THEME_DIR_EMPTY", `No theme files in ${dir}, so --prune would remove every file of the target theme. Nothing was sent. Tema klasörünü verin, örneğin: blocofy theme push theme --prune`, { dir }, 1);
   }
   let instanceFlag = typeof flags.instance === "string" ? flags.instance : null;
   const name = typeof flags.name === "string" ? flags.name : null;
@@ -3239,6 +3266,68 @@ async function initCommand(rest) {
   console.log(`technical: live theme ${result.liveAfter ?? "none"} read before and after; state in ${join(rel, ".blocofy", "init.json")}`);
 }
 
+async function agentSetupCommand(rest) {
+  const { flags, positionals } = parseArgsOrExit(rest, KNOWN.agentSetup);
+  if (positionals.length > 1) throw new TargetError("USAGE", `Usage: ${AGENT_SETUP_USAGE}`, {}, 1);
+  const text = (v) => (typeof v === "string" && v ? v : null);
+  const r = await runAgentSetup({
+    dir: resolve(positionals[0] ?? process.cwd()),
+    siteArg: text(flags.site),
+    agentArg: text(flags.agent),
+    contextArg: text(flags.context),
+    origin: loginOrigin(flags),
+    env: process.env,
+    deps: {
+      unattended: isUnattended(),
+      contexts: () => loadStore().contexts,
+      verify: async (name) => {
+        const { resolved, secrets } = await credentialsFor({ name, source: "agent setup", context: loadStore().contexts[name], ignored: [] });
+        registerSecret(secrets.devToken);
+        registerSecret(secrets.apiKey);
+        return verifyTarget({ resolved, secrets, binding: null, retry });
+      },
+      login: ({ contextName, siteArg }) => browserLoginAndSave({ flags, contextName, siteArg }),
+    },
+  });
+  if (JSON_MODE) {
+    console.log(JSON.stringify({ agent_setup: r }, null, 2));
+    return;
+  }
+  const rel = (p) => relative(process.cwd(), p) || ".";
+  console.log(`✓ ${rel(r.dir)} klasörü ${siteLabel(r.site) || r.site.id} sitesine bağlı (giriş: "${r.context}").`);
+  if (r.mcp.path) console.log(`  MCP adresi ${r.mcp.action === "same" ? "zaten yazılı" : "yazıldı"}: ${rel(r.mcp.path)} → ${r.mcp.url}`);
+  else console.log(`  MCP adresi: ${r.mcp.url}`);
+  for (const w of r.warnings) console.log(`  Uyarı: ${w}`);
+  console.log("\nKalan iki adım:");
+  console.log(`1. Blocofy becerilerini kurun (bir kez):  ${r.skill_command}`);
+  console.log(`2. ${r.login_step}`);
+  console.log('   İzin ekranında "Sayfalar" altındaki "Yayınla" işaretli kalsın; "Tema dosyaları" altındaki "Yayınla" işaretini kaldırın.');
+}
+
+async function mediaUpload(rest) {
+  const { flags, positionals } = parseArgsOrExit(rest, KNOWN.mediaUpload);
+  const alt = typeof flags.alt === "string" ? flags.alt : null;
+  if (positionals.length === 0 || (flags.alt !== undefined && (alt === null || positionals.length > 1))) {
+    throw new TargetError("USAGE", 'Usage: blocofy media upload <file…> [--alt "<text>"] [--dir <dir>] (--alt describes one file, so it goes with one file). Nothing was sent.', {}, 1);
+  }
+  const target = await prepareTarget({ command: "media upload", commandClass: "remote-mutation", dir: commandDir(flags.dir), flags, needs: "api", mode: "media library · public at once" });
+  const files = [];
+  for (const path of positionals) {
+    try {
+      if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw Object.assign(new Error("Dosya bulunamadı."), { code: "file_not_found" });
+      const { file } = await uploadMediaAsset({ ...target.api, ...(target.renewToken ? { apiKey: await target.renewToken() } : {}), filename: basename(path), content: readFileSync(path), mime: contentTypeFor(path), alt, idempotencyKey: randomUUID(), onRetry });
+      files.push({ path, ok: true, id: file.id, url: file.url });
+      if (!JSON_MODE) console.log(`✓ ${path} → ${file.url}`);
+    } catch (error) {
+      const refusal = error instanceof CliRefusal ? error.error : error;
+      files.push({ path, ok: false, error: { code: refusal?.code ?? "upload_failed", message: redact(refusal?.message ?? String(error)) } });
+      if (!JSON_MODE) console.error(`✗ ${path}: ${files.at(-1).error.message} (${files.at(-1).error.code})`);
+    }
+  }
+  if (JSON_MODE) console.log(JSON.stringify({ files }, null, 2));
+  if (files.some((f) => !f.ok)) process.exitCode = 1;
+}
+
 const THEME_WORK_USAGE = "blocofy theme work start|status|resume|seal|request-approval|cancel … (see `blocofy --help`)";
 
 async function themeWork(rest) {
@@ -3466,6 +3555,7 @@ function commandKey(a, b) {
 const COMMANDS = {
   login: login,
   init: initCommand,
+  "agent setup": agentSetupCommand,
   contexts: contextsCommand,
   use: useCommand,
   logout: logoutCommand,
@@ -3478,6 +3568,7 @@ const COMMANDS = {
   "theme publish": themePublish,
   "theme rename": themeRename,
   "theme work": themeWork,
+  "media upload": mediaUpload,
   "pages media-uses": pagesMediaUses,
   "pages media-decide": pagesMediaDecide,
   "pages pull": pagesPull,
